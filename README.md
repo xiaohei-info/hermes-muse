@@ -2,6 +2,8 @@
 
 [简体中文](README.zh-CN.md) · [Design](docs/DESIGN.md) · [Interface](skills/companion/references/interface.md) · [Acceptance](docs/ACCEPTANCE.md) · [Changelog](CHANGELOG.md)
 
+> **Recommended: try [APA (awesome-personal-agent)](https://github.com/xiaohei-info/awesome-personal-agent), which does more.** APA is an open-source, self-hosted personal-assistant layer on top of your agent (it currently ships a Hermes plugin) that keeps track of what you have on your plate and keeps it moving. Beyond Hermes Muse, it adds a web workbench with one ledger for projects, items, materials and decisions, where you can discuss an item and delegate it to an executor, with permission cards for what each agent may do; it takes more setup. Hermes Muse still works, and the session-read failure on current Hermes ([#24](https://github.com/xiaohei-info/hermes-muse/issues/24)) is fixed.
+
 An assistant that only answers when you speak leaves a lot undone: the trip you mentioned on Monday, the reply you were waiting for, the decision you said you would make by month-end. Hermes Muse is a plugin for [Hermes Agent](https://github.com/NousResearch/hermes-agent) that lets Hermes follow up on those things itself. It was inspired by the proactive interactions in [Meta's Muse](https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/).
 
 In practice it looks like this:
