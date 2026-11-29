@@ -17,7 +17,10 @@ from local_session_acceptance import local_turn
 
 
 def receipt(db, epoch, sid, home, source='cli'):
-    from hermes_state_local import commit_local_session
+    try:
+        from gateway.session_local import commit_local_session
+    except ImportError:  # Hermes before be3d6affc84
+        from hermes_state_local import commit_local_session
     from gateway.config import Platform
     from gateway.session import SessionEntry, SessionSource
     from gateway.session_lifecycle import _now
@@ -28,15 +31,33 @@ def receipt(db, epoch, sid, home, source='cli'):
                          origin=origin, platform=Platform.LOCAL)
     policy = build_policy({'source': source, 'cwd': str(home), 'model': 'synthetic', 'toolsets': []},
                           {'platform_toolsets': {'cli': [], 'acp': []}}, private_secrets={})
-    return commit_local_session(db, epoch=epoch, receipt={
+    value = {
         'profile_id': 'synthetic', 'principal_id': 'user', 'request_id': sid,
-        'session_id': sid, 'route': entry.session_key, 'entry': entry.to_dict(), 'policy': asdict(policy)})
+        'session_id': sid, 'route': entry.session_key, 'entry': entry.to_dict(), 'policy': asdict(policy)}
+    stored = commit_local_session(db, epoch=epoch, receipt=value)
+    return stored or value  # the newer writer returns nothing
 
 
 def main():
-    from hermes_state import SessionDB
-    from hermes_state_local import POLICY_PREFIX
-    from hermes_state_runtime import begin_runtime_epoch
+    try:
+        from persistence.sqlite.conversation._store.local import POLICY_PREFIX
+        from persistence_assembly import open_persistence, profile_scope
+
+        def open_store(home):
+            return open_persistence(profile_scope(home=home))
+
+        def begin_epoch(store):
+            return store.runtime.begin_epoch(instance_id='synthetic')
+    except ImportError:  # Hermes before be3d6affc84
+        from hermes_state import SessionDB
+        from hermes_state_local import POLICY_PREFIX
+        from hermes_state_runtime import begin_runtime_epoch
+
+        def open_store(home):
+            return SessionDB(db_path=home / 'state.db')
+
+        def begin_epoch(store):
+            return begin_runtime_epoch(store, instance_id='synthetic')
     for key in list(os.environ):
         if key.startswith('HERMES_SESSION_') or key in ('HERMES_CRON_SESSION', 'HERMES_PLATFORM', 'HERMES_DELEGATED_CHILD_CONTEXT'):
             os.environ.pop(key)
@@ -46,8 +67,8 @@ def main():
         names = ('cli', 'tui', 'gui', 'acp', 'once', 'tool', 'bare', 'bad-json', 'wrong-id',
                  'wrong-route', 'wrong-user', 'wrong-request', 'wrong-platform', 'group',
                  'child', 'machine-created', 'source-machine', 'hidden', 'continued')
-        with closing(SessionDB(db_path=home / 'state.db')) as native:
-            epoch = begin_runtime_epoch(native, instance_id='synthetic')
+        with closing(open_store(home)) as native:
+            epoch = begin_epoch(native)
             cases = {sid: receipt(native, epoch, sid, home,
                                  sid if sid in ('cli', 'tui', 'gui', 'acp', 'tool') else 'oneshot' if sid == 'once' else 'cli')
                      for sid in names}
