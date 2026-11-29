@@ -100,7 +100,7 @@ so in words Health's `main_session` looks for.
 Photon is a user surface, subject to the same private-chat and machine-source exclusions as other surfaces.
 Native `local` is a transport, never a surface or user authority. The adapter resolves its private producer from
 the LOCAL creation label (Hermes' `STORED_AS_LOCAL`, mapped through its `SURFACES`), or from Hermes' immutable LOCAL creation receipt written by
-`commit_local_session` (identified by `hermes_state_local.POLICY_PREFIX`). A receipt must match the exact
+`commit_local_session` (identified by Hermes' `POLICY_PREFIX`). A receipt must match the exact
 session, principal, route, LOCAL origin and interactive launch policy; it can also prove a reservation row
 whose later placeholder writer stamped `created_source=unknown`. A present malformed or machine receipt
 fails closed. Bare LOCAL/unknown, machine/import creation labels, hidden sessions and group chats are

@@ -27,28 +27,41 @@ def result(name, status, detail="", fix=""):
 
 
 def host_imports():
-    """(module, name) for every Hermes import in hermes_muse/host; name None for a plain import."""
-    found = set()
+    """The Hermes imports in hermes_muse/host as groups of alternative (module, name); name None for a plain import.
+    The imports of one `try: ... except ImportError: ...` made only of `from` imports form one group."""
+    found, grouped = set(), set()
     for path in Path(__file__).parent.glob("*.py"):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(node, ast.ImportFrom) and node.level == 0:
-                found |= {(node.module, alias.name) for alias in node.names}
+            if isinstance(node, ast.Try) and len(node.handlers) == 1:
+                body = node.body + node.handlers[0].body
+                if (getattr(node.handlers[0].type, "id", None) == "ImportError"
+                        and all(isinstance(n, ast.ImportFrom) and n.level == 0 for n in body)):
+                    found.add(tuple((n.module, a.name) for n in body for a in n.names))
+                    grouped.update(body)
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node not in grouped:
+                found |= {((node.module, alias.name),) for alias in node.names}
             elif isinstance(node, ast.Import):
-                found |= {(alias.name, None) for alias in node.names}
-    return sorted((m, n) for m, n in found if m.split(".")[0] not in sys.stdlib_module_names)
+                found |= {((alias.name, None),) for alias in node.names}
+    return sorted(g for g in found if g[0][0].split(".")[0] not in sys.stdlib_module_names)
 
 
 def symbols(adapter, **_):
     gaps = []
     imports = host_imports()
-    for module, name in imports:
-        try:
-            if name and not hasattr(importlib.import_module(module), name):
-                gaps.append(f"{module}.{name}")
-            elif not name:
-                importlib.import_module(module)
-        except Exception as exc:
-            gaps.append(f"{module} ({type(exc).__name__})")
+    for group in imports:
+        absent = []
+        for module, name in group:
+            try:
+                if name and not hasattr(importlib.import_module(module), name):
+                    absent.append(f"{module}.{name}")
+                    continue
+                if not name:
+                    importlib.import_module(module)
+                break
+            except Exception as exc:
+                absent.append(f"{module} ({type(exc).__name__})")
+        else:
+            gaps.append(" or ".join(absent))
     gaps += adapter.sessions.schema_gaps()
     return result("symbols", "missing" if gaps else "ok",
                   "absent: " + ", ".join(gaps) if gaps else f"{len(imports)} Hermes symbols and state.db columns present",

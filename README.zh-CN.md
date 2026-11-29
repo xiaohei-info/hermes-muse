@@ -2,6 +2,8 @@
 
 [English](README.md) · [设计文档](docs/DESIGN.md) · [接口](skills/companion/references/interface.md) · [验收清单](docs/ACCEPTANCE.md) · [更新日志](CHANGELOG.md)
 
+> **推荐试试功能更强的 [APA（awesome-personal-agent）](https://github.com/xiaohei-info/awesome-personal-agent)。** APA 是架在 Agent 之上的开源、自部署个人助手层（目前提供 Hermes 插件），替你记着手上的事并持续推进。它比 Hermes Muse 多一个 Web 工作台：项目、事项、材料和决定记在同一本账里，可以在事项上讨论、派给执行者，每个 Agent 能做什么由权限卡控制；部署和配置也更费事。Hermes Muse 仍可使用，新版 Hermes 上读不到会话的问题（[#24](https://github.com/xiaohei-info/hermes-muse/issues/24)）已修复。
+
 只在你开口时才回答的助手，会漏掉很多事：周一提过的出行、在等的回复、说好月底前做的决定。Hermes Muse 是 [Hermes Agent](https://github.com/NousResearch/hermes-agent) 的插件，让 Hermes 自己跟进这些事。灵感来自 [Meta Muse](https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/) 的主动交互。
 
 实际效果：
