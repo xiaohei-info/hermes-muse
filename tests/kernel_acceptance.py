@@ -1432,6 +1432,13 @@ def part_followups(base):
     for e in (old, new):
         notifier.apply(k, k.store.get(e["id"]), {"status": "sent"}, clock[0])
     update = notifier.supersede(k, old["id"], text="Oldest, updated", evidence=["o1"], now=clock[0])
+    try:
+        notifier.supersede(k, old["id"], text="Another update", evidence=["o2"], now=clock[0])
+        stale_rejected = False
+    except ValueError as exc:
+        stale_rejected = "latest notice" in str(exc)
+    check("F6 stale supersede cannot create a parallel generation", stale_rejected and
+          len(k.store.query("notice", natural_key=old["natural_key"])) == 2)
     cooling = update["payload"]["next_eligible"] == clock[0] + notifier.COOLDOWN
     question = notifier.draft(k, text="Decide?", upstream_id="backlog-3", kind="ask", now=clock[0])
     notifier.apply(k, notifier.claim(k, host.cron.job("deliver"), "exec-ask", clock[0])[0], {"status": "sent"}, clock[0])

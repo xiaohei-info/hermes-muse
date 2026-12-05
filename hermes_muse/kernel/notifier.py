@@ -200,6 +200,9 @@ def supersede(k, old_id, *, text, evidence, now):
         raise ValueError("supersede needs new evidence (an observed item)")
     with k.store.atomic():
         old = k.store.get(old_id)
+        if any(e["payload"].get("supersedes") == old_id
+               for e in k.store.query("notice", natural_key=old["natural_key"])):
+            raise ValueError("this notice has already been superseded; use the latest notice for a new development")
         if old["payload"].get("topic") in CODE_TOPICS:
             raise PermissionError("a dormancy question or health follow-up cannot be superseded")
         if old["state"] in ("sending", "unknown"):
