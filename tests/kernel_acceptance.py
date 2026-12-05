@@ -22,7 +22,7 @@ from hermes_muse import health, hooks, rules  # noqa: E402
 from hermes_muse.host.sessions import SECRETS, excerpt, memory_result, redact  # noqa: E402
 from hermes_muse.health import invariants  # noqa: E402
 from hermes_muse.kernel import Kernel, assignments, goals, intake, notifier, packets, receipts, records, review, sources, upkeep  # noqa: E402
-from hermes_muse.kernel.common import render  # noqa: E402
+from hermes_muse.kernel.common import patch, render  # noqa: E402
 
 UTC = timezone.utc
 T0 = datetime(2026, 10, 29, 10, 0, tzinfo=UTC).timestamp()
@@ -119,6 +119,60 @@ def deliver_all(k, host):
     for execution in host.delivered:
         host.receipts.setdefault(execution, {"status": "sent", "outcome": "delivered"})
     k.tick()
+
+
+def part_notice_generations(base):
+    k = Kernel(make_home(base), adapter=FakeHost(lambda: T0), clock=lambda: T0)
+    store = k.store
+    for state in ("withdrawn", "expired", "failed"):
+        key = f"src:recovery-{state}"
+        old = store.create("notice", key, {"text": "sent", "generation": 0}, state="sent", now=T0, id=f"notice:a-{state}")
+        first = notifier.supersede(k, old["id"], text="first", evidence=["o1"], now=T0)
+        second = notifier.supersede(k, first["id"], text="second", evidence=["o2"], now=T0)
+        if state == "failed":
+            patch(store, second["id"], "sending", now=T0, reason="test")
+        patch(store, second["id"], state, now=T0, reason="test")
+        notifier.alias(k, first["id"], f"src:alias-{state}", T0)
+        fallback = notifier.known(store, f"src:alias-{state}", T0)
+        recovered = notifier.supersede(k, fallback["id"], text="recovered", evidence=["o3"], now=T0)
+        check(f"GEN recovery after {state} keeps aliases and uses a new delivery key",
+              fallback["id"] == old["id"] and recovered["payload"]["generation"] == 3
+              and len({notifier.delivery_key(key, n) for n in (0, 1, 2, 3)}) == 4)
+        notifier.alias(k, old["id"], f"src:late-{state}", T0)
+        current = notifier.known(store, f"src:late-{state}", T0)
+        refs = [e["ref"] for e in notifier.recent(store, T0)]
+        check(f"GEN tied timestamps select current {state} chain and preserve late aliases",
+              current["id"] == recovered["id"] and recovered["id"] in refs and old["id"] not in refs)
+        decision = notifier.decide(k, {"kind": "observed", "upstream_id": f"late-{state}", "title": "update", "ref": "o4"},
+                                   "supersede", text="next", now=T0)
+        check(f"GEN implicit alias supersedes current {state} generation", store.get(decision["notice"])["payload"]["generation"] == 4)
+
+    old = store.create("notice", "src:concurrent", {"text": "sent", "generation": 0}, state="sent", now=T0)
+    barrier, outcomes = threading.Barrier(2), []
+    def update():
+        other = Kernel(k.home, adapter=k.adapter, clock=lambda: T0)
+        try:
+            barrier.wait(5)
+            outcomes.append(notifier.supersede(other, old["id"], text="update", evidence=["o"], now=T0)["id"])
+        except ValueError:
+            outcomes.append("rejected")
+    threads = [threading.Thread(target=update) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(10)
+    check("GEN concurrent supersedes create one successor", len(outcomes) == 2 and outcomes.count("rejected") == 1
+          and len(store.query("notice", natural_key=old["natural_key"])) == 2, outcomes)
+    child = next(e for e in store.query("notice", natural_key=old["natural_key"]) if e["id"] != old["id"])
+    for state in ("sending", "unknown", "closed_unknown"):
+        patch(store, child["id"], state, now=T0, reason="test")
+        try:
+            notifier.supersede(k, old["id"], text="unsafe", evidence=["o"], now=T0)
+            blocked = False
+        except ValueError:
+            blocked = True
+        check(f"GEN {state} successor blocks duplicate delivery", blocked)
+    return k
 
 
 def part_source_coverage(base):
@@ -228,6 +282,8 @@ def patrol(k, items, verdict="send", priority="urgent", source="mail:work", text
 
 
 def part_notifier(base):
+    (base / "notice_generations").mkdir()
+    part_notice_generations(base / "notice_generations")
     clock = [T0]
     host = FakeHost(lambda: clock[0])
     k = Kernel(make_home(base, {"blocked_topics": ["crypto"]}), adapter=host, clock=lambda: clock[0])
@@ -1432,6 +1488,13 @@ def part_followups(base):
     for e in (old, new):
         notifier.apply(k, k.store.get(e["id"]), {"status": "sent"}, clock[0])
     update = notifier.supersede(k, old["id"], text="Oldest, updated", evidence=["o1"], now=clock[0])
+    try:
+        notifier.supersede(k, old["id"], text="Another update", evidence=["o2"], now=clock[0])
+        stale_rejected = False
+    except ValueError as exc:
+        stale_rejected = "latest notice" in str(exc)
+    check("F6 stale supersede cannot create a parallel generation", stale_rejected and
+          len(k.store.query("notice", natural_key=old["natural_key"])) == 2)
     cooling = update["payload"]["next_eligible"] == clock[0] + notifier.COOLDOWN
     question = notifier.draft(k, text="Decide?", upstream_id="backlog-3", kind="ask", now=clock[0])
     notifier.apply(k, notifier.claim(k, host.cron.job("deliver"), "exec-ask", clock[0])[0], {"status": "sent"}, clock[0])
