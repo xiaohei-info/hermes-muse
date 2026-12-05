@@ -109,7 +109,20 @@ def stale(p, now):
 
 def events(store, now):
     """Live notices of the last 7 days, newest first: what the user was told or is about to be."""
-    return store.query("notice", state=LIVE, since=now - 7 * D)
+    history = store.query("notice")
+    by_id = {e["id"]: e for e in history}
+    current, aliases = {}, {}
+    for e in history:
+        root = e
+        while root["payload"].get("supersedes") in by_id:
+            root = by_id[root["payload"]["supersedes"]]
+        key = root["id"]
+        aliases.setdefault(key, set()).update(e["payload"].get("keys", ()))
+        if e["state"] in LIVE and e["state_since"] >= now - 7 * D:
+            if key not in current or e["payload"].get("generation", 0) > current[key]["payload"].get("generation", 0):
+                current[key] = e
+    result = [{**e, "payload": {**e["payload"], "keys": sorted(aliases[key])}} for key, e in current.items()]
+    return sorted(result, key=lambda e: (-e["state_since"], -e["payload"].get("generation", 0), e["id"]))
 
 
 def known(store, key, now):
@@ -200,8 +213,13 @@ def supersede(k, old_id, *, text, evidence, now):
         raise ValueError("supersede needs new evidence (an observed item)")
     with k.store.atomic():
         old = k.store.get(old_id)
-        if any(e["payload"].get("supersedes") == old_id
-               for e in k.store.query("notice", natural_key=old["natural_key"])):
+        history = k.store.query("notice", natural_key=old["natural_key"])
+        descendants = {old_id}
+        for e in sorted(history, key=lambda e: e["payload"].get("generation", 0)):
+            if e["payload"].get("supersedes") in descendants:
+                descendants.add(e["id"])
+        if any(e["id"] != old_id and e["id"] in descendants
+               and e["state"] in LIVE | {"unknown", "closed_unknown"} for e in history):
             raise ValueError("this notice has already been superseded; use the latest notice for a new development")
         if old["payload"].get("topic") in CODE_TOPICS:
             raise PermissionError("a dormancy question or health follow-up cannot be superseded")
@@ -211,7 +229,7 @@ def supersede(k, old_id, *, text, evidence, now):
             patch(k.store, old_id, "superseded", reason="superseded", now=now)
         drop = {"delivery_key", "job_id", "execution_id", "dispatched_at", "sent_at", "receipt", "target", "next_eligible", "message"}
         payload = {**{f: v for f, v in old["payload"].items() if f not in drop}, "text": check_text(text),
-                   "evidence": list(evidence)[:20], "generation": old["payload"].get("generation", 0) + 1,
+                   "evidence": list(evidence)[:20], "generation": max(e["payload"].get("generation", 0) for e in history) + 1,
                    "supersedes": old_id, "verified_at": now}
         new = k.store.create("notice", old["natural_key"], payload, deadline=now + 3 * D, now=now, dedupe=False,
                              reason="supersede")
