@@ -39,7 +39,9 @@ def main():
         home = base / "profile space café"
         home.mkdir()
         (home / "config.yaml").write_text("timezone: UTC\nplugins:\n  enabled: [hermes-muse]\n", encoding="utf-8")
-        os.environ.update(HERMES_HOME=str(home), HERMES_IGNORE_USER_CONFIG="1")
+        # Newer runtimes skip the fixture's plugin config when user config is ignored, so do not set it here.
+        os.environ.pop("HERMES_IGNORE_USER_CONFIG", None)
+        os.environ.update(HERMES_HOME=str(home))
         for name in list(os.environ):
             if name.startswith("HERMES_SESSION_") or name in ("HERMES_CRON_SESSION", "HERMES_PLATFORM"):
                 del os.environ[name]
