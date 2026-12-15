@@ -25,7 +25,7 @@ GROUP_CHATS = ("group", "supergroup", "channel", "guild", "room")
 BOT_CHAT = "Bot Chat"
 HIDDEN_KINDS = ("hidden", "process_complete", "async_delegation_complete")
 # Producer prefixes of injected user-role turns that Hermes stored before it stamped them with a machinery display kind.
-BACKGROUND = ('[Cronjob "', "[ASYNC DELEGATION ", "[IMPORTANT:", "[Hermes Muse ")
+BACKGROUND = ('[Cronjob "', "[ASYNC DELEGATION ", "[IMPORTANT:", "[Hermes Muse ", "[Cron delivery: ")
 # A refused `other` caller; Health's main_session finds it among the main session's tool results.
 UNRECOGNIZED = "Muse could not confirm this turn as the user's own private conversation"
 LIVE_TURN = (f"COALESCE(m.display_kind,'') NOT IN ({','.join('?' * len(HIDDEN_KINDS))}) "

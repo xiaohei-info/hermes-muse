@@ -18,7 +18,7 @@ from .store import Store
 
 D = 86400
 BACKGROUND = ('[Cronjob "', '[ASYNC DELEGATION ', '[IMPORTANT:', '[Hermes Muse notification ',
-              '[Hermes Muse background evidence]', '[Hermes Muse internal delivery]')
+              '[Hermes Muse background evidence]', '[Hermes Muse internal delivery]', '[Cron delivery: ')
 NOTICE = {"candidate": "drafted", "pending": "scheduled", "queued": "sending", "dispatching": "sending",
           "transport_queued": "sending", "sent": "sent", "unknown": "unknown", "failed": "failed",
           "cancelled": "withdrawn", "dismissed": "withdrawn", "expired": "expired"}
