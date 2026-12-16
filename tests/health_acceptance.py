@@ -87,7 +87,9 @@ def main():
         (home / "workspace").mkdir(parents=True)
         (home / "config.yaml").write_text("timezone: UTC\nplugins:\n  enabled: [hermes-muse]\n  entries:\n"
                                           "    hermes-muse:\n      settings: {health_deliver: telegram}\n")
-        os.environ.update(HERMES_HOME=str(home), HERMES_IGNORE_USER_CONFIG="1")
+        # Newer runtimes skip the fixture's plugin config when user config is ignored, so do not set it here.
+        os.environ.pop("HERMES_IGNORE_USER_CONFIG", None)
+        os.environ.update(HERMES_HOME=str(home))
         gone = base / "gone"
         gone.mkdir()
         cleanup.callback(os.chdir, os.getcwd())
