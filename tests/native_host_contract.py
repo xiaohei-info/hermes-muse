@@ -4,6 +4,7 @@ Synthetic temporary homes only; no model calls, no live channels, no user data.
 Run with a Hermes interpreter: HERMES_SOURCE=/path/to/hermes-agent python tests/native_host_contract.py
 Runs from a deleted cwd on POSIX, or an unrelated cwd on Windows (which cannot delete it).
 """
+import importlib
 import json
 import os
 import sqlite3
@@ -62,7 +63,9 @@ def main():
         (home / "config.yaml").write_text(
             "timezone: UTC\nplugins:\n  enabled: [hermes-muse]\n  hermes-muse: {quiet: legacy, budget: 1}\n"
             "  entries:\n    hermes-muse:\n      settings: {budget: 2}\n")
-        os.environ.update(HERMES_HOME=str(home), HERMES_IGNORE_USER_CONFIG="1")
+        # Newer runtimes skip the fixture's plugin config when user config is ignored, so do not set it here.
+        os.environ.pop("HERMES_IGNORE_USER_CONFIG", None)
+        os.environ.update(HERMES_HOME=str(home))
         gone = base / "gone"
         gone.mkdir()
         cleanup.callback(os.chdir, os.getcwd())
@@ -257,6 +260,15 @@ def main():
         assert host.cron.add_route(deliver["id"], "telegram") is False
         assert host.cron.set_route(deliver["id"], "bot-chat") and host.cron.jobs()[deliver["id"]]["deliver"] == "bot-chat"
         assert host.owners.status("no-such-delegation")["state"] == "unknown"
+        try:
+            delegation = importlib.import_module("agent.subagents.background")
+        except ImportError:
+            delegation = importlib.import_module("tools.async_delegation")
+        with mock.patch.object(delegation, "get_durable_delegation", side_effect=[
+                {"state": "running"}, {"state": "completed", "completed_at": 123}]):
+            assert host.owners.status("delegation")["state"] == "running"
+            assert host.owners.status("delegation") == {
+                "state": "done", "host_state": "completed", "completed_at": 123}
 
         # A4: a healthy profile probes all ok; the seeded faults are each caught; a fixed Bot Chat cwd clears.
         clean = base / "clean"
@@ -276,6 +288,8 @@ def main():
         print(json.dumps(list(results.values()), ensure_ascii=False, indent=1))
         from hermes_muse.host import probe  # a fallback import is absent only when every alternative is
         assert any(len(g) == 2 and g[0][1] == "POLICY_PREFIX" for g in probe.host_imports())
+        assert (("agent.subagents.background", "get_durable_delegation"),
+                ("tools.async_delegation", "get_durable_delegation")) in probe.host_imports()
         with mock.patch.object(probe, "host_imports", return_value=[(("no_new", "X"), ("no_old", "X"))]):
             gone = probe.symbols(host)
         assert gone["status"] == "missing" and "no_new" in gone["detail"] and " or no_old" in gone["detail"], gone

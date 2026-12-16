@@ -156,7 +156,10 @@ class Owners(Part):
     def status(self, handle):
         """Native async delegation `handle` as running/done/failed/unknown (no record), or host_error when the
         host could not be read; never re-dispatches."""
-        from tools.async_delegation import get_durable_delegation
+        try:
+            from agent.subagents.background import get_durable_delegation
+        except ImportError:
+            from tools.async_delegation import get_durable_delegation
         with self.scope():
             row = get_durable_delegation(str(handle))
         if not row:
