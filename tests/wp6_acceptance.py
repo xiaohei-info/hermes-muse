@@ -548,7 +548,9 @@ def main():
         home = base / "profile"
         (home / "workspace").mkdir(parents=True)
         (home / "config.yaml").write_text("timezone: UTC\nplugins:\n  enabled: [hermes-muse]\n")
-        os.environ.update(HERMES_HOME=str(home), HERMES_IGNORE_USER_CONFIG="1")
+        # Newer runtimes skip the fixture's plugin config when user config is ignored, so do not set it here.
+        os.environ.pop("HERMES_IGNORE_USER_CONFIG", None)
+        os.environ.update(HERMES_HOME=str(home))
         SessionDB(db_path=home / "state.db").close()
         wp2.sample(home, "0.3.16")  # its clock is fixed in 2027; one goal is due against real time
         goal = home / "muse" / "workspace" / "goals" / "g-due"
