@@ -62,6 +62,8 @@ def main():
                            (sid, 'user', 'TEST ONLY ' + sid, i + 1, sid))
             db.execute('INSERT INTO messages(session_id,role,content,timestamp,message_uid) VALUES(?,?,?,?,?)',
                        ('cli', 'user', '[Cronjob "test" output — scheduled job, not the user.] hi', 100, 'bg'))
+            db.execute('INSERT INTO messages(session_id,role,content,timestamp,message_uid) VALUES(?,?,?,?,?)',
+                       ('cli', 'user', '[Cron delivery: Muse]\nTEST ONLY booking is tomorrow', 102, 'cron-delivery'))
             db.execute('INSERT INTO messages(session_id,role,content,timestamp,message_uid,display_kind) VALUES(?,?,?,?,?,?)',
                        ('cli', 'user', 'hidden', 101, 'hidden', 'hidden'))
         adapter = HostAdapter(home)
@@ -76,13 +78,16 @@ def main():
             turns = adapter.sessions.user_turns(0)
             assert {r['session_id'] for r in turns} == {'cli','tui','gui','acp','photon','reserved'}, turns
             assert {r['source'] for r in turns} == {'cli','tui','gui','acp','photon'}, turns
+            assert sum(r['session_id'] == 'cli' for r in turns) == 1, turns  # [Cronjob ...] and [Cron delivery: ...] are not the user's
             for row in turns:
                 assert adapter.sessions.read(row['ref'])['available'], row
             from hermes_muse.kernel import intake
             k = Kernel(home, adapter=adapter)
             k.store.set_meta('intake_since', 0)
             intake.capture(k, 200)
-            assert {e['payload']['session_id'] for e in k.store.query('signal')} == {'cli','tui','gui','acp','photon','reserved'}
+            signals = k.store.query('signal')
+            assert {e['payload']['session_id'] for e in signals} == {'cli','tui','gui','acp','photon','reserved'}
+            assert sum(e['payload']['session_id'] == 'cli' for e in signals) == 1, signals
             for sid, *_ in cases:
                 if sid not in ('cli','tui','gui','acp','photon','reserved'):
                     with closing(sqlite3.connect(home / 'state.db')) as db:
@@ -166,7 +171,8 @@ def main():
         for i, (display_kind, text) in enumerate([
                 ('internal_notification', '[Cronjob "test" output — scheduled job, not the user.] hi'),
                 ('process_complete', 'TEST ONLY process finished'),
-                (None, '[IMPORTANT: Background process finished]')]):  # stored before Hermes stamped it
+                (None, '[IMPORTANT: Background process finished]'),  # stored before Hermes stamped it
+                (None, '[Cron delivery: Muse]\nTEST ONLY booking is tomorrow')]):  # Hermes mirrors cron deliveries as plain user turns
             with closing(sqlite3.connect(home / 'state.db')) as db, db:
                 db.execute('INSERT INTO messages(session_id,role,content,timestamp,message_uid,display_kind) VALUES(?,?,?,?,?,?)',
                            ('bot', 'user', text, 301 + i, f'bot-{i + 1}', display_kind))

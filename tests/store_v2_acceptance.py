@@ -51,6 +51,7 @@ def sample(home, shape):
     signal("s1:t4", NOW - 3 * D, processed=True)
     signal("s1:t5", NOW - H)
     signal("s1:bg", NOW - 2 * D, '[Cronjob "x"] output')
+    signal("s1:cron", NOW - 2 * D, "[Cron delivery: Muse]\nbooking is tomorrow")
     rec("cursor", "memory-upkeep", NOW - 4.6 * D)
     rec("cursor", "proactive-watch", NOW - H)
 
@@ -206,7 +207,7 @@ def run(shape, scratch):
 
     r = report["reconcile"]
     merged = sum(report["notice_merged"].values())
-    check("A2", report["unexplained"] == 0 and report["goal_files"] == 3 and r["signal_disposed_v2"] == r["signal_processed_v1_shape"]
+    check("A2", report["unexplained"] == 0 and report["goal_files"] == 3 and report["skipped"]["signal:background"] == 2 and r["signal_disposed_v2"] == r["signal_processed_v1_shape"]
           and r["notice_live_v2"] == r["notice_live_v1"] - merged,
           {"from_shape": report["from_shape"], "v1_records": len(rows), "unexplained": report["unexplained"], "reconcile": r,
            "notice_merged": report["notice_merged"], "skipped": report["skipped"]})
