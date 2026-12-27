@@ -3,7 +3,7 @@
 The host already selects user-surface sessions and redacts; excerpts are redacted again when handed
 out because migrated v1 signals hold raw text. Disposing never requires reading the whole original.
 """
-from ..host.sessions import EXCERPT, excerpt, redact
+from ..host.sessions import EXCERPT, excerpt, redact, typed
 from .common import D, count_today, one, patch
 from .sources import classify
 from .store import signal_key
@@ -39,6 +39,9 @@ def capture(k, now):
 
 def item(e):
     p = e["payload"]
+    own = typed(p.get("excerpt", ""))
+    if own != p.get("excerpt", ""):  # stored before the host reader dropped Hermes' appended sections
+        p = {**p, "excerpt": own, "chars": len(own), "attachment": False, "truncated": False}
     pointer = p.get("pointer") or {}
     return {"kind": "intake", "ref": e["natural_key"], "at": p.get("created"), "source": p.get("source"),
             "chars": p.get("chars") or len(p.get("excerpt", "")),

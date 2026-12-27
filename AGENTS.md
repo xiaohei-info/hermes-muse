@@ -125,7 +125,7 @@ owned job 由 `install.JOBS` 定义，cron key 沿用 0.3.x 的名字，这样 j
 各流程：
 
 1. **信号 → Intake**：
-   - 用户在私聊发出消息后，`host.sessions.user_turns()` 读取它：只收白名单来源，先脱敏，超过 8k 的只取头尾摘录；
+   - 用户在私聊发出消息后，`host.sessions.user_turns()` 读取它：只收白名单来源，去掉 Hermes 附在用户消息末尾的警告段和附件段（`sessions.typed`，只留用户写的内容），先脱敏，超过 8k 的只取头尾摘录；
    - `intake.capture()`（在 tick 中）把它记成 `signal(new)`，并推进水位 `meta.intake_since`；
    - intake 是 drain job（分批排空）：每小时的 cron 开启一个周期，本周期的全部 `new` signal 分批 `intake:<周期>[:<批次>]` 处理，`runs.relay` 接力唤醒；每批固定 15 条（`packets.JOBS` 的 `items`），摘录合计超过 24k 时减少，`context.remaining` 是本批之后的剩余数；最后一批之后到达的消息等下次唤醒或下个周期。模型对每条 submit 一个 disposition，`intake.dispose()` 把 signal 置为 `disposed`；
    - `goal_hint` 指向某个开放目标时，触碰该目标；为 `new` 时，进入 nightly 的建目标提案；
@@ -232,7 +232,7 @@ Hermes 宿主
 - `kernel/store/` 只依赖 stdlib。
 - `kernel/` 依赖 store、共享基础和 host：
   - 宿主调用经 `Kernel.adapter` 发出；
-  - 可以引用 `host.sessions` 的纯函数和常量（`redact`、`excerpt`、`EXCERPT`、`USER_SOURCES`、`MACHINE_SOURCES`、`classify`）；
+  - 可以引用 `host.sessions` 的纯函数和常量（`typed`、`redact`、`excerpt`、`EXCERPT`、`USER_SOURCES`、`MACHINE_SOURCES`、`classify`）；
   - 不 import 应用层和入口。
 - 共享基础只依赖 stdlib 和 `host/`（`content_io` 通过 `host.interrupted()` 判断宿主中断），不依赖 kernel 和应用层。所有内容文件只能通过 `content_io.Files`（O_NOFOLLOW 逐级打开 + revision CAS）和 `locks.file_lock`（`mutations.lock`）写入。
 - 应用层之间允许的依赖只有两类：
@@ -244,7 +244,7 @@ Hermes 宿主
 ### 3.2 出站接入点（HostAdapter 接口，`host/__init__.py`）
 
 - `sessions`：
-  - `user_turns(since, roles, limit)`：按来源白名单、私聊、脱敏、摘录返回会话轮次；
+  - `user_turns(since, roles, limit)`：按来源白名单、私聊、脱敏、摘录返回会话轮次；用户轮次不含 Hermes 附加的段（`read` 同样），去掉后为空的跳过；
   - `read(ref, offset, length)`：单次 ≤12k，已脱敏；
   - `source_of(session_id)`（原始来源）、`user_source_of(session_id)`（私聊生产者；LOCAL/Photon 规则见 DESIGN 的 Authorization）、`main_sessions(since)`（只供 Health）、`latest_turn(session_id)`（调用方判定本轮是否宿主注入）、`job_of`、`cron_sessions`、`tool_results`、`sources`、`bot_chats`、`schema_gaps`。
 - `cron`：
