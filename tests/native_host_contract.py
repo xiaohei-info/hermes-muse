@@ -36,7 +36,8 @@ def seed_state(home, job_id):
         db.execute("INSERT INTO sessions (id, source, chat_type, title, cwd, started_at) VALUES (?,?,?,?,?,?)",
                    (sid, source, chat_type, title, cwd, now))
     long_text = "Attachment:\n" + "x" * 20000 + "\nkey sk-abcdefghijklmnopqrstuvwx end"
-    messages = [("chat", "user", "Remind me Friday; password: hunter2xyz"), ("chat", "assistant", "Done, saved."),
+    appended = "\n\n--- Context Warnings ---\n- @file:b.txt: file not found\n\n--- Attached Context ---\n\n📄 @file:a.txt\n\nBody"
+    messages = [("chat", "user", "Remind me Friday @file:a.txt; password: hunter2xyz" + appended), ("chat", "assistant", "Done, saved."),
                 ("chat", "user", '[Cronjob "muse-deliver-k" output — scheduled job, not the user.]\n\nhi'),
                 ("chat", "user", long_text), ("chat", "user", b"\xff"), ("once", "user", "Reply only OK"),
                 ("room", "user", "group chatter"), ("local-run", "user", "cron prompt")]
@@ -133,7 +134,8 @@ def main():
             run_id = finish(job["id"], "delivered")
         turns = host.sessions.user_turns(0)
         assert [t["session_id"] for t in turns] == ["chat"] * 2, turns
-        assert "hunter2xyz" not in turns[0]["text"] and "[REDACTED]" in turns[0]["text"]
+        assert turns[0]["text"] == "Remind me Friday @file:a.txt; password: [REDACTED]", turns[0]  # no appended section
+        assert host.sessions.read(turns[0]["ref"])["total"] == turns[0]["chars"] == len(turns[0]["text"])
         attachment = turns[1]
         assert attachment["attachment"] and len(attachment["text"]) < 8200 and "sk-abc" not in attachment["text"]
         assert any(f["call"] == "sessions.user_turns.row" for f in host.faults), "bad row must be skipped, not fatal"
