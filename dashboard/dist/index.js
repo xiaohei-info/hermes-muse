@@ -410,7 +410,7 @@ function makeMusePage(React, useScope, request, draft, profileAdmin) {
       const [label, tone] = goalState(g), isOpen = g.status === 'active';
       const meta = isOpen ? [g.next_check_at ? 'Next check ' + museTime(g.next_check_at, true) : '', g.deadline ? (g.next_check_at ? ' · ' : '') + 'Due ' + museTime(g.deadline) : ''] :
         (g.status === 'done' ? 'Completed ' : 'Cancelled ') + museTime(g.updated);
-      const text = g.blocked ? 'Blocked: ' + g.blocked : g.latest_progress ? 'Latest: ' + g.latest_progress.text : 'No updates yet';
+      const text = g.blocked ? 'Blocked: ' + g.blocked : g.latest_progress ? 'Latest: ' + g.latest_progress.note : 'No updates yet';
       return row(g, i, badge(label, tone), text, meta, ()=>open(g), {one:true, dim:!isOpen, faint:!g.blocked && !g.latest_progress});
     };
 
@@ -433,7 +433,7 @@ function makeMusePage(React, useScope, request, draft, profileAdmin) {
           currentArticle.next_offset != null && h('div', {className:'muse-detail-actions'}, button('Continue article',()=>open(currentArticle,true),busy)),
           goal && md.owner && h('section', {className:'muse-section'}, h('h3', {className:'muse-sh'}, 'Owner'), h('div', null, md.owner.kind + ' · ' + md.owner.id)),
           goal && Array.isArray(md.progress) && md.progress.length > 0 && h('section', {className:'muse-section'}, h('h3', {className:'muse-sh'}, 'Progress'),
-            h('ul', {className:'muse-plain'}, ...[...md.progress].reverse().map((p,i)=>h('li',{key:i},h('span',{className:'muse-sub'},museTime(p.at,true)+' — '),p.text)))),
+            h('ul', {className:'muse-plain'}, ...[...md.progress].reverse().map((p,i)=>h('li',{key:i},h('span',{className:'muse-sub'},museTime(p.at,true)+' — '),p.note)))),
           sources.length > 0 && h('section', {className:'muse-section'}, h('h3', {className:'muse-sh'}, 'Sources'),
             h('ul', {className:'muse-plain'}, ...sources.map((s,i)=>h('li',{key:i}, museSource(h, s, 's'+i))))),
           h('div', {className:'muse-detail-actions'},
