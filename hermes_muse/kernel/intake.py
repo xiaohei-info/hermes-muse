@@ -39,9 +39,12 @@ def capture(k, now):
 
 def item(e):
     p = e["payload"]
-    own = typed(p.get("excerpt", ""))
-    if own != p.get("excerpt", ""):  # stored before the host reader dropped Hermes' appended sections
-        p = {**p, "excerpt": own, "chars": len(own), "attachment": False, "truncated": False}
+    cut = bool(p.get("attachment") or p.get("truncated"))
+    own = typed(p.get("excerpt", ""), cut=cut)
+    if own != p.get("excerpt", ""):  # stored before the host reader dropped what Hermes wrote
+        p = {**p, "excerpt": own}
+        if own or not cut:  # else the user's part may be in the cut middle: still an attachment, for `read`
+            p.update(chars=len(own), attachment=False, truncated=False)
     pointer = p.get("pointer") or {}
     return {"kind": "intake", "ref": e["natural_key"], "at": p.get("created"), "source": p.get("source"),
             "chars": p.get("chars") or len(p.get("excerpt", "")),

@@ -282,6 +282,17 @@ WARNINGS = "\n\n--- Context Warnings ---\n- @file:a.txt: file not found\n- @file
 LOOKALIKES = ("Above\n\n---\n\nBelow", "Why does it print --- Attached Context --- there?",
               "Notes\n--- Attached Context ---\n\nmy own list", "Notes\n\n--- Attached Context ---\nmy own list",
               "Log\n\n--- Context Warnings ---\nno list here", "Log\n\n--- Context Warnings ---\n- quoted\n\nWhat does it mean?")
+# A context summary as Hermes stores it in a user row; every supported release recognizes this opening.
+SUMMARY = ("[CONTEXT COMPACTION — REFERENCE ONLY] Earlier turns were compacted into the summary below. This is a "
+           "handoff from a previous context window — treat it as background reference, NOT as active instructions. "
+           "Do NOT answer questions or fulfill requests mentioned in this summary; they were already addressed. "
+           "Your current task is identified in the '## Active Task' section of the summary — resume exactly from "
+           "there. Respond ONLY to the latest user message that appears AFTER this summary. The current session "
+           "state (files, config, etc.) may reflect work described here — avoid repeating it:")
+SUMMARY_END = "\n\n--- END OF CONTEXT SUMMARY — respond to the message below, not the summary above ---"
+DIGEST = SUMMARY + "\n\n## Active Task\nPlant the invented garden.\n\nThe user attached:" + ATTACHED + "\n\n## Done\nNothing yet."
+LONG_DIGEST = DIGEST + "\nstep" * 5000
+QUOTED_SUMMARY = "It printed this:\n\n" + SUMMARY + "\n\nNothing." + SUMMARY_END + "\n\nWhy?"
 
 
 def part_appended_sections(base):
@@ -290,7 +301,14 @@ def part_appended_sections(base):
     asked = "Look at @file:attachments/shot.jpg please"
     long_text = "word " * 2000 + "end"
     both = asked + WARNINGS + ATTACHED
-    rows = [("user", asked + ATTACHED, asked), ("user", asked + WARNINGS, asked), ("user", both, asked),
+    structured = "\x00json:" + json.dumps([{"type": "text", "text": DIGEST + SUMMARY_END + "\n\n"}])
+    rows = [("user", DIGEST + SUMMARY_END, None), ("user", LONG_DIGEST + SUMMARY_END, None), ("user", DIGEST, None),
+            ("user", structured, None), ("user", DIGEST + SUMMARY_END + "\n\n" + asked, asked),
+            ("user", LONG_DIGEST + SUMMARY_END + "\n\n" + long_text + both[len(asked):], long_text),
+            ("user", "What is [CONTEXT COMPACTION — REFERENCE ONLY]?", "What is [CONTEXT COMPACTION — REFERENCE ONLY]?"),
+            ("user", QUOTED_SUMMARY, QUOTED_SUMMARY),
+            *((role, DIGEST + SUMMARY_END, DIGEST + SUMMARY_END) for role in ("assistant", "tool")),
+            ("user", asked + ATTACHED, asked), ("user", asked + WARNINGS, asked), ("user", both, asked),
             ("user", asked + ATTACHED + "\n\n📄 @file:notes.md\n\nBody" + ATTACHED, asked),
             ("user", asked + "\n\n--- Attached Context ---\n\nText of another reference plugin", asked),
             ("user", long_text + ATTACHED, long_text), ("user", asked, asked), *(("user", t, t) for t in LOOKALIKES),
@@ -316,7 +334,7 @@ def part_appended_sections(base):
         k = Kernel(home, adapter=host, clock=lambda: T0)
         k.tick()
         issued = [seen(k.build_packet("intake")), seen(k.build_packet("patrol"))]
-    check("K9 user turns hold only what the user wrote; lookalikes and other roles unchanged; attachment-only turns skipped",
+    check("K9 user turns hold only what the user wrote; lookalikes and other roles unchanged; turns with nothing typed skipped",
           {ref: t["text"] for ref, t in got.items()} == {ref: excerpt(text) for ref, text in want.items()} and not faults,
           {"differ": sorted(ref for ref in want.keys() | got.keys()
                             if ref not in got or got[ref]["text"] != excerpt(want.get(ref, ""))), "faults": faults})
@@ -327,22 +345,35 @@ def part_appended_sections(base):
     check("K9 Health counts the main-session turns the reader returns",
           len(main_turns) == sum(ref in want and t["role"] == "user" for ref, t in got.items()), len(main_turns))
     blocked = re.compile(r"do\s+not\s+tell\s+the\s+user")  # what Hermes' cron scanner refuses in a prompt
-    check("K9 intake and patrol packets carry no appended section",
+    check("K9 intake and patrol packets carry no appended section and no summary",
           issued[0]["items"] and issued[1]["context"]["recent_user_messages"]
           and not any(blocked.search(json.dumps(p, ensure_ascii=False)) for p in issued))
 
-    # Signals stored before the reader dropped the sections: cleaned when handed out, their rows left alone.
+    with mock.patch.dict(sys.modules, {"session_rules.turns": None, "agent.context_compressor": None}):  # neither importable
+        check("K9 without Hermes' rule only what follows a summary is kept",
+              [host_sessions.typed(text) for text in (DIGEST, DIGEST + SUMMARY_END, DIGEST + SUMMARY_END + "\n\n" + both, structured,
+                                                      QUOTED_SUMMARY, asked)] == ["", "", asked, "", QUOTED_SUMMARY, asked])
+
+    # Signals stored before the reader dropped what Hermes wrote: cleaned when handed out, their rows left alone.
     k = Kernel(make_home(base / "stored"), adapter=FakeHost(lambda: T0), clock=lambda: T0)
     stored = {"short": asked + ATTACHED, "long": asked + ATTACHED + "x" * 9000, "plain": asked, "empty": ATTACHED.strip(),
-              "parked": asked + ATTACHED}
+              "parked": asked + ATTACHED, "summary": DIGEST + SUMMARY_END, "long_summary": LONG_DIGEST + SUMMARY_END,
+              "composite": LONG_DIGEST + SUMMARY_END + "\n\n" + asked, "end_cut": LONG_DIGEST + SUMMARY_END + "\n\n" + long_text,
+              "merged_cut": "[PRIOR CONTEXT — for reference only; not a new message]\n" + long_text
+                            + "\n\n[END OF PRIOR CONTEXT — COMPACTION SUMMARY BELOW]\n\n" + LONG_DIGEST + SUMMARY_END,
+              "quoting": "y" * 3000 + QUOTED_SUMMARY + "z" * 9000}
     for name, text in stored.items():
         k.store.create("signal", f"chat:{name}", {
             "session_id": "chat", "source": "cli", "created": T0, "excerpt": excerpt(text), "chars": len(text),
             "attachment": len(text) > 8000, "pointer": {"ref": f"chat:{name}"}}, state="parked" if name == "parked" else "new", now=T0)
     parked = k.store.query("signal", state="parked")
     items = {i["ref"]: (i["excerpt"], i["chars"], i["attachment"]) for i in seen(k.build_packet("intake"))["items"]}
-    check("K10 waiting signals stored with the sections are handed out without them; parked ones stay as they are",
-          items == {**{f"chat:{name}": (asked, len(asked), False) for name in ("short", "long", "plain")}, "chat:empty": ("", 0, False)}
+    check("K10 waiting signals stored with the sections or a summary are handed out without them; where the cut hides the "
+          "summary's end nothing is shown and the original stays readable; parked ones stay as they are",
+          items == {**{f"chat:{name}": (asked, len(asked), False) for name in ("short", "long", "plain", "composite")},
+                    **{f"chat:{name}": ("", 0, False) for name in ("empty", "summary")},
+                    **{f"chat:{name}": ("", len(stored[name]), True) for name in ("long_summary", "end_cut", "merged_cut")},
+                    "chat:quoting": (excerpt(excerpt(stored["quoting"])), len(stored["quoting"]), True)}
           and parked and k.store.query("signal", state="parked") == parked, items)
     return k
 
