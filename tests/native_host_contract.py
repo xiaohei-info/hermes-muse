@@ -144,6 +144,39 @@ def main():
         page = host.sessions.read(attachment["ref"], offset=attachment["chars"] - 100, length=50000)
         assert page["available"] and page["total"] == attachment["chars"] and "[REDACTED]" in page["text"] and not page["more"]
         assert len(host.sessions.read(attachment["ref"], length=50000)["text"]) == 12000
+
+        # Rows Hermes writes as the user: its own rule (`user_originated_turn_view`) finds the human part.
+        try:
+            from session_rules import turns as rule
+        except ImportError:  # Hermes before 0.23.3
+            from agent import context_compressor as rule
+        try:  # the texts Hermes knows as its own notes; older releases do not know the model-change note
+            from session_rules.user_provenance import EXTRA_RUNTIME_USER_PREFIXES as notes
+        except ImportError:
+            notes = ()
+        summary = rule.SUMMARY_PREFIX + "\n\n## Active Task\nPlant the invented garden."
+        end = "\n\n" + rule._SUMMARY_END_MARKER
+        merged = (rule._MERGED_PRIOR_CONTEXT_HEADER + "\nWater it daily\n\n" + rule._MERGED_SUMMARY_DELIMITER + "\n\n" + summary + end)
+        parts = [{"type": "text", "text": summary + end + "\n\n"}, {"type": "text", "text": "And the roses"}]
+        switched = "[System: The active model for this chat has changed to invented-model. Continue.]"
+        quoted = "[CONTEXT COMPACTION — REFERENCE ONLY] is what it printed. Why?"
+        carriers = [(summary + end, None, None), (summary + end + "\n\nAdd tulips", None, "Add tulips"), (merged, None, "Water it daily"),
+                    ("\x00json:" + json.dumps(parts), None, "\x00json:" + json.dumps(parts[1:])),
+                    (switched, "model_switch", None if switched.startswith(tuple(notes)) else switched), (quoted, None, quoted),
+                    # the content alone decides: these kinds mark messages the user typed
+                    ("Stop digging", "steer", "Stop digging"), ("Dig deeper", "content_refused", "Dig deeper")]
+        with closing(sqlite3.connect(home / "state.db")) as db, db:
+            db.execute("INSERT INTO sessions (id, source, chat_type, started_at) VALUES ('compacted', 'cli', 'dm', ?)", (time.time(),))
+            for i, (content, kind, _) in enumerate(carriers):
+                db.execute("INSERT INTO messages (session_id, role, content, timestamp, display_kind) VALUES ('compacted', 'user', ?, ?, ?)",
+                           (content, time.time() + i * 0.001, kind))
+        own = [t for t in host.sessions.user_turns(0) if t["session_id"] == "compacted"]
+        assert [t["text"] for t in own] == [text for _, _, text in carriers if text], own
+        assert [host.sessions.read(t["ref"])["text"] for t in own] == [t["text"] for t in own]
+        with closing(sqlite3.connect(home / "state.db")) as db, db:
+            db.execute("DELETE FROM messages WHERE session_id = 'compacted'")
+            db.execute("DELETE FROM sessions WHERE id = 'compacted'")
+
         with closing(sqlite3.connect(home / "state.db")) as db:
             once = db.execute("SELECT id FROM messages WHERE session_id='once'").fetchone()[0]
         assert host.sessions.read(f"once:{once}") == {"ref": f"once:{once}", "available": False}
