@@ -29,6 +29,11 @@ BACKGROUND = ('[Cronjob "', "[ASYNC DELEGATION ", "[IMPORTANT:", "[Hermes Muse "
 # The sections Hermes appends to a user message with @ references (agent/context_references.py), up to the message's end.
 APPENDED = re.compile(r"(?:\A|\n\n)(?:--- Context Warnings ---(?:\n- [^\n]*)+(?:\n\n--- Attached Context ---\n\n.+)?"
                       r"|--- Attached Context ---\n\n.+)\Z", re.S)
+# Hermes stores structured message content as this prefix and JSON.
+JSON_CONTENT = "\x00json:"
+# How a user row carrying one of Hermes' context summaries opens, and the line between that summary and the user's message.
+CARRIER = re.compile(r'\s*(?:\x00json:\[\{"type": "text", "text": ")?\[(?:CONTEXT COMPACTION|PRIOR CONTEXT) ')
+SUMMARY_END = "\n\n--- END OF CONTEXT SUMMARY — respond to the message below, not the summary above ---"
 # A refused `other` caller; Health's main_session finds it among the main session's tool results.
 UNRECOGNIZED = "Muse could not confirm this turn as the user's own private conversation"
 LIVE_TURN = (f"COALESCE(m.display_kind,'') NOT IN ({','.join('?' * len(HIDDEN_KINDS))}) "
@@ -170,10 +175,36 @@ def memory_result(text: str, tool: str = "memory") -> dict | None:
     return {"state": "failed", "reason": reason, **({"usage": value["usage"]} if isinstance(value.get("usage"), str) else {})}
 
 
-def typed(text: str) -> str:
-    """A user message without the warnings and attachments Hermes appended to it; the user's own @ references stay.
-    Text the user typed in exactly that layout cannot be told apart and is dropped too."""
-    return APPENDED.sub("", text)
+def authored(text: str) -> str:
+    """The human part of a user row's content by Hermes' own rule, "" when Hermes wrote all of it: a context summary or,
+    where that Hermes knows the text, a note that the model changed. Only the content is asked about: which display
+    kinds are not the user's is `LIVE_TURN` and `machinery`; Hermes' rule also rejects kinds the user typed, such as
+    `content_refused`."""
+    content = text
+    if text.startswith(JSON_CONTENT):
+        try:
+            content = json.loads(text[len(JSON_CONTENT):])
+        except ValueError:
+            pass
+    try:
+        try:
+            from session_rules.turns import user_originated_turn_view
+        except ImportError:  # Hermes before 0.23.3
+            from agent.context_compressor import user_originated_turn_view
+        view = user_originated_turn_view({"role": "user", "content": content})
+    except ImportError:  # no Hermes, or it moved the rule again (probe `symbols`): keep only what follows a summary
+        _, end, own = text.rpartition(SUMMARY_END)
+        return text if not CARRIER.match(text) else own.lstrip() if end else ""
+    own = view["content"] if view else ""
+    return text if own == content else own if isinstance(own, str) else JSON_CONTENT + json.dumps(own)
+
+
+def typed(text: str, cut=False) -> str:
+    """What the user wrote of a user message: no context summary (`authored`), no warnings or attachments Hermes
+    appended; the user's own @ references stay. Text the user typed in exactly that layout cannot be told apart and is
+    dropped too. `cut`: `text` is an excerpt without its middle; when that hides where a summary ends, nothing is left."""
+    own = APPENDED.sub("", authored(text))
+    return "" if cut and CARRIER.match(own) else own
 
 
 def redact(text: str) -> str:
